@@ -228,9 +228,12 @@ export class StatusBarManager {
 		const rebuild_items = () => {
 			const active: any = currentActiveItem;
 			pick.items = this.build_menu_items();
-			const same = pick.items.find((i: any) =>
-				active && (active.model_id ? i.model_id === active.model_id : i.group_name === active.group_name && i.label === active.label)
-			);
+			const same = pick.items.find((i: any) => {
+				if (active?.model_id) return i.model_id === active.model_id;
+				if (!active?.group_display_name || i.group_display_name !== active.group_display_name) return false;
+				// The pin icon changes the header label. Only child rows have a bucket ID.
+				return i.bucket_id === active.bucket_id;
+			});
 			if (same) {
 				pick.activeItems = [same];
 			}
@@ -391,7 +394,8 @@ export class StatusBarManager {
 					const bar = pct !== undefined ? draw_progress_bar(pct) : '░'.repeat(10);
 					const window_label = bucket.window === 'weekly' ? 'Weekly' : bucket.window === '5h' ? '5-Hour' : bucket.display_name;
 
-					const child_item: vscode.QuickPickItem & {group_name?: string; group_display_name?: string} = {
+					const child_item: vscode.QuickPickItem & {group_name?: string; group_display_name?: string; bucket_id: string} = {
+						bucket_id: bucket.bucket_id === 'unknown' ? window_label : bucket.bucket_id,
 						label: `      ${window_label}: ${bar} ${pct_display}`,
 						description: `Resets in: ${bucket.time_until_reset_formatted}`,
 					};
