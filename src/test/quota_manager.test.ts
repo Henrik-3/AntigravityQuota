@@ -1,4 +1,5 @@
 import { setMockConfig, resetMockConfig, getMockConfig } from './setup';
+import * as vscode from 'vscode';
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import { QuotaManager } from '../core/quota_manager';
@@ -393,6 +394,64 @@ describe('StatusBarManager - build_menu_items', () => {
 		assert.ok(fiveHourItem.label.includes('▓▓▓▓▓▓▓░░░ 70.0%'));
 		assert.strictEqual(fiveHourItem.description, 'Resets in: 3h');
 		assert.strictEqual((fiveHourItem as any).group_display_name, 'Gemini Models');
+	});
+
+	it('should keep the active group header or bucket when toggling a pin', async t => {
+		resetMockConfig();
+		t.after(resetMockConfig);
+		const sb = new StatusBarManager();
+		const weekly = {
+			display_name: 'Weekly Limit',
+			window: 'weekly',
+			remaining_percentage: 80,
+			is_exhausted: false,
+			reset_time: new Date(),
+			time_until_reset: 1000,
+			time_until_reset_formatted: '1s',
+		};
+		sb.update({
+			timestamp: new Date(),
+			models: [],
+			groups: [
+				{ display_name: 'Gemini Models', buckets: [{ ...weekly, bucket_id: 'gemini-weekly' }] },
+				{
+					display_name: 'Claude and GPT models',
+					buckets: [
+						{ ...weekly, bucket_id: 'unknown', window: '5h', display_name: 'Five Hour Limit' },
+						{ ...weekly, bucket_id: 'unknown' },
+					],
+				},
+			],
+		}, false, 'groups');
+
+		let activate!: (items: readonly vscode.QuickPickItem[]) => void;
+		let accept!: () => Promise<void>;
+		const pick = {
+			items: [] as vscode.QuickPickItem[],
+			activeItems: [] as vscode.QuickPickItem[],
+			onDidChangeActive(callback: typeof activate) { activate = callback; },
+			onDidAccept(callback: typeof accept) { accept = callback; },
+			onDidHide() {},
+			show() {},
+		};
+		t.mock.method(vscode.window, 'createQuickPick', () => pick);
+		sb.show_menu();
+
+		const header = pick.items.find(i => i.label === '$(check) Claude and GPT models');
+		assert.ok(header);
+		activate([header]);
+		await accept();
+
+		const updated = pick.items.find(i => i.label === '$(circle-outline) Claude and GPT models');
+		assert.ok(updated);
+		assert.strictEqual(pick.activeItems[0], updated);
+
+		// Keep the second group's weekly row even when the server omits bucket IDs.
+		const bucketIndex = pick.items.indexOf(updated) + 2;
+		assert.match(pick.items[bucketIndex].label, /Weekly:/);
+		activate([pick.items[bucketIndex]]);
+		await accept();
+		assert.strictEqual(pick.activeItems[0], pick.items[bucketIndex]);
 	});
 
 	it('should unpin groups matching by full name or substring in toggle_pinned_group', async () => {
